@@ -6,7 +6,7 @@ import { DAY_MS, DAYS_PER_MONTH } from './constants';
 
 // Helpers
 import { seasonForTimestamp } from './helpers';
-import { allTasks, buildCareNotification, dueTasks, formatDue, isNotificationHour, isNotifiedToday, nextDue, resolveLastCare, startOfToday, toDateValue, waterSeasonFor } from './index';
+import { allTasks, buildCareNotification, dueTasks, formatDue, isNotificationHour, isNotifiedToday, nextDue, resolveLastCare, startOfToday, tasksForKind, toDateValue, waterSeasonFor } from './index';
 
 // Mocks
 import { makePlant, NOW } from '@test/vitest/data/plant.mock';
@@ -949,5 +949,72 @@ describe('buildCareNotification', () => {
 
         expect(notification.body).toBe('Fern: water, fertilise');
         expect(notification.body).not.toContain('()');
+    });
+});
+
+describe('tasksForKind', () => {
+    it('splits the boundaries into due, upcoming and next', () => {
+        const result = tasksForKind([{
+            plant: makePlant(),
+            kind: CareKind.Water,
+            dueAt: NOW,
+            daysUntil: -2
+        }, {
+            plant: makePlant(),
+            kind: CareKind.Water,
+            dueAt: NOW,
+            daysUntil: 0
+        }, {
+            plant: makePlant(),
+            kind: CareKind.Water,
+            dueAt: NOW,
+            daysUntil: 1
+        }, {
+            plant: makePlant(),
+            kind: CareKind.Water,
+            dueAt: NOW,
+            daysUntil: 14
+        }, {
+            plant: makePlant(),
+            kind: CareKind.Water,
+            dueAt: NOW,
+            daysUntil: 15
+        }], CareKind.Water);
+
+        expect(result.due.map((task) => {
+            return task.daysUntil;
+        })).toEqual([-2, 0]);
+        expect(result.upcoming.map((task) => {
+            return task.daysUntil;
+        })).toEqual([1, 14]);
+        expect(result.next?.daysUntil).toBe(15);
+    });
+
+    it('ignores tasks of other kinds', () => {
+        const result = tasksForKind([{
+            plant: makePlant(),
+            kind: CareKind.Water,
+            dueAt: NOW,
+            daysUntil: 2
+        }, {
+            plant: makePlant(),
+            kind: CareKind.Repot,
+            dueAt: NOW,
+            daysUntil: 2
+        }], CareKind.Water);
+
+        expect(result.upcoming).toHaveLength(1);
+        expect(result.upcoming.at(0)?.kind).toBe(CareKind.Water);
+    });
+
+    it('returns no next task when nothing falls beyond the window', () => {
+        const result = tasksForKind([{
+            plant: makePlant(),
+            kind: CareKind.Fertilize,
+            dueAt: NOW,
+            daysUntil: 14
+        }], CareKind.Fertilize);
+
+        expect(result.next).toBeUndefined();
     });
 });

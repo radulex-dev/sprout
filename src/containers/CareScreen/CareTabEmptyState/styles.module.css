@@ -1,0 +1,9 @@
+@reference '../../../app/globals.css';
+
+.root {
+    @apply ui-empty;
+}
+
+.big {
+    @apply ui-empty-big;
+}

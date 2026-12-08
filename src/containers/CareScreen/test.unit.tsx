@@ -9,6 +9,9 @@ import CareScreen from './index';
 // Mocks
 import { makePlant } from '@test/vitest/data/plant.mock';
 
+// Types
+import { CareKind } from '@/types';
+
 const { pushMock } = vi.hoisted(() => {
     return {
         pushMock: vi.fn()
@@ -48,5 +51,65 @@ describe('<CareScreen />', () => {
         expect(screen.queryByRole('button', {
             name: 'Done'
         })).not.toBeInTheDocument();
+    });
+
+    it('renders a tab per care category and counts every due task', () => {
+        render(<CareScreen {...props} />);
+
+        expect(screen.getByRole('tab', {
+            name: 'Water'
+        })).toBeInTheDocument();
+        expect(screen.getByRole('tab', {
+            name: 'Fertilise'
+        })).toBeInTheDocument();
+        expect(screen.getByRole('tab', {
+            name: 'Repot'
+        })).toBeInTheDocument();
+        expect(screen.getByText('3 tasks need attention')).toBeInTheDocument();
+    });
+
+    it('shows one category at a time', async () => {
+        const user = userEvent.setup();
+
+        render(<CareScreen {...props} />);
+
+        expect(screen.getByRole('tabpanel', {
+            name: 'Water'
+        })).toHaveTextContent('Monstera deliciosa');
+        expect(screen.queryByRole('tabpanel', {
+            name: 'Fertilise'
+        })).not.toBeInTheDocument();
+
+        await user.click(screen.getByRole('tab', {
+            name: 'Fertilise'
+        }));
+
+        expect(screen.getByRole('tabpanel', {
+            name: 'Fertilise'
+        })).toHaveTextContent('Monstera deliciosa');
+        expect(screen.queryByRole('tabpanel', {
+            name: 'Water'
+        })).not.toBeInTheDocument();
+    });
+
+    it('names the next plant when a category has nothing due or upcoming', async () => {
+        const user = userEvent.setup();
+
+        const plant = makePlant({
+            lastCare: {
+                [CareKind.Water]: Date.now(),
+                [CareKind.Fertilize]: Date.now(),
+                [CareKind.Repot]: Date.now()
+            }
+        });
+
+        render(<CareScreen plants={[plant]} />);
+
+        await user.click(screen.getByRole('tab', {
+            name: 'Fertilise'
+        }));
+
+        expect(screen.getByText('Nothing to fertilise')).toBeInTheDocument();
+        expect(screen.getByText('Monstera deliciosa is next, in ~1 month.')).toBeInTheDocument();
     });
 });

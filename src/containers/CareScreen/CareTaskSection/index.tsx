@@ -14,30 +14,20 @@ export interface Props extends React.ComponentProps<'div'> {
     title: string;
     tasks: CareTask[];
     onSelectPlant: (id: string) => void;
-    emptyNotice?: string;
 }
 
-const CareTaskSection: React.FunctionComponent<Props> = ({ title, tasks, onSelectPlant, emptyNotice, className, ...props }) => {
-    const classes = classNames(styles.root, className);
-    const shouldShowTitle = tasks.length > 0 || Boolean(emptyNotice);
-
-    if (!shouldShowTitle) {
+const CareTaskSection: React.FunctionComponent<Props> = ({ title, tasks, onSelectPlant, className, ...props }) => {
+    if (tasks.length === 0) {
         return;
     }
+
+    const classes = classNames(styles.root, className);
 
     const renderTitle = () => {
         return (
             <h2 className={styles.sectionTitle}>
                 {title}
             </h2>
-        );
-    };
-
-    const renderEmptyNotice = () => {
-        return (
-            <div className={styles.notice}>
-                {emptyNotice}
-            </div>
         );
     };
 
@@ -55,18 +45,10 @@ const CareTaskSection: React.FunctionComponent<Props> = ({ title, tasks, onSelec
         );
     };
 
-    const renderContent = () => {
-        if (tasks.length === 0) {
-            return emptyNotice && renderEmptyNotice();
-        }
-
-        return renderTaskList();
-    };
-
     return (
         <div className={classes} {...props}>
             {renderTitle()}
-            {renderContent()}
+            {renderTaskList()}
         </div>
     );
 };

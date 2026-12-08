@@ -9,7 +9,7 @@ import { formatWaterAmount, hasContainerSize } from '@/helpers/pot';
 
 // Types
 import { CareKind, type CareSeason, type LastCareDates, type Plant } from '@/types';
-import type { CareNotification, CareTask } from './types';
+import type { CareKindTasks, CareNotification, CareTask } from './types';
 
 const intervalForSeason = (plant: Plant, season: CareSeason): number => {
     return plant.care[WATER_SEASON_FIELDS[season]] * DAY_MS;
@@ -91,6 +91,24 @@ export const allTasks = (plants: Plant[], now = Date.now()): CareTask[] => {
     return tasks.toSorted((left, right) => {
         return left.dueAt - right.dueAt;
     });
+};
+
+export const tasksForKind = (tasks: CareTask[], kind: CareKind): CareKindTasks => {
+    const ofKind = tasks.filter((task) => {
+        return task.kind === kind;
+    });
+
+    return {
+        due: ofKind.filter((task) => {
+            return task.daysUntil <= 0;
+        }),
+        upcoming: ofKind.filter((task) => {
+            return task.daysUntil > 0 && task.daysUntil <= 14;
+        }),
+        next: ofKind.find((task) => {
+            return task.daysUntil > 14;
+        })
+    };
 };
 
 export const dueTasks = (plants: Plant[], now = Date.now()): CareTask[] => {

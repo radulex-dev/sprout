@@ -11,6 +11,12 @@ export interface CareTask {
     daysUntil: number;
 }
 
+export interface CareKindTasks {
+    due: CareTask[];
+    upcoming: CareTask[];
+    next: CareTask | undefined;
+}
+
 export interface CareMeta {
     label: string;
     verb: string;

@@ -1,0 +1,44 @@
+@reference '../../../app/globals.css';
+
+.root {
+    @apply flex items-center gap-1;
+}
+
+.segmented {
+    @apply rounded-btn bg-surface-2 p-1;
+}
+
+.underline {
+    @apply gap-1 border-b border-line-soft;
+}
+
+.scrollable {
+    overflow-x: auto;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+        display: none;
+    }
+
+    & > * {
+        @apply flex-none;
+    }
+}
+
+.segmented > * {
+    @apply ui-info;
+}
+
+.underline > * {
+    @apply flex-none rounded-none px-2.5;
+    box-shadow: inset 0 -0.125rem 0 transparent;
+}
+
+.segmented > [aria-selected='true'] {
+    @apply bg-surface text-green-900 shadow-card;
+}
+
+.underline > [aria-selected='true'] {
+    @apply text-green-900;
+    box-shadow: inset 0 -0.125rem 0 var(--color-green-700);
+}

@@ -1,0 +1,53 @@
+@reference '../../../app/globals.css';
+
+.root {
+    @apply
+        flex cursor-pointer items-center justify-center gap-1.5 rounded-btn-sm border-none
+        bg-transparent px-1.5 text-note font-[650] text-ink-soft
+    ;
+    min-height: 2.75rem;
+    transition:
+        background-color var(--dur-base) var(--ease-out),
+        color var(--dur-base) var(--ease-out),
+        box-shadow var(--dur-base) var(--ease-out);
+}
+
+@media (hover: hover) {
+    .root:hover:not([aria-selected='true'], :disabled) {
+        @apply bg-green-100 text-ink;
+    }
+}
+
+.root[aria-selected='true'] .icon {
+    @apply text-green-700;
+}
+
+.root:disabled {
+    @apply cursor-not-allowed opacity-40;
+}
+
+.label {
+    @apply block;
+}
+
+.icon {
+    @apply flex-none;
+}
+
+.badge {
+    @apply rounded-full px-1.5 text-[0.6875rem]/4.5 font-bold text-white tabular-nums;
+    min-width: 1.125rem;
+    height: 1.125rem;
+}
+
+.badgeNeutral {
+    @apply bg-green-700;
+}
+
+.badgeDue {
+    @apply bg-amber-ink;
+}
+
+.badgeOverdue {
+    @apply bg-red-ink;
+}

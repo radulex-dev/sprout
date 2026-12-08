@@ -15,6 +15,26 @@
     @apply ui-app-sub flex flex-wrap items-center gap-x-1.5;
 }
 
+.rail {
+    @apply sticky top-0 z-2 bg-bg pt-0.5 pb-2.5;
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+
+    @variant tablet {
+        margin-inline: -1.5rem;
+        padding-inline: 1.5rem;
+    }
+
+    @variant desktop {
+        margin-inline: -2rem;
+        padding-inline: 2rem;
+    }
+}
+
+.railInner {
+    @apply desktop:max-w-105;
+}
+
 .sections {
     @apply lg:grid lg:grid-cols-2 lg:items-start lg:gap-8;
 }

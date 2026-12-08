@@ -1,4 +1,4 @@
 [{
     "path": ".next/static/chunks/**/*.js",
-    "limit": "425 kB"
+    "limit": "450 kB"
 }]
