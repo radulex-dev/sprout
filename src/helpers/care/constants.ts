@@ -1,7 +1,7 @@
 import { Droplets, Flower2, Leaf } from 'lucide-react';
 
 // Types
-import { CareKind, CareSeason, type CareSchedule } from '@/types';
+import { CareKind, CareSeason, type CareSchedule, type NotificationPreferences } from '@/types';
 import type { CareMeta } from './types';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -19,6 +19,12 @@ export const REPOT_OPTIONS = [6, 12, 18, 24, 30, 36];
 
 export const POT_SIZE_NUDGE_SENTENCE = 'Set a pot size for the amount.';
 export const POT_SIZE_NUDGE_SLOT = 'set a pot size';
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+    [CareKind.Water]: true,
+    [CareKind.Fertilize]: true,
+    [CareKind.Repot]: true
+};
 
 export const CARE_META: Record<CareKind, CareMeta> = {
     [CareKind.Water]: {

@@ -54,3 +54,5 @@ export interface PlantInput {
 }
 
 export type LastCareDates = Partial<Record<CareKind, string>>;
+
+export type NotificationPreferences = Record<CareKind, boolean>;

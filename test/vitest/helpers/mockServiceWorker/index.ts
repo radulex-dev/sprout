@@ -1,17 +1,23 @@
 import { vi } from 'vitest';
 
-export const stubServiceWorker = (pushManager: PushManager): void => {
-    vi.stubGlobal('Notification', {
+// Types
+import type { NotificationStub, ServiceWorkerRegistrationStub, ServiceWorkerStub } from './types';
+
+export const stubServiceWorker = (pushManager: PushManager, ready: Promise<ServiceWorkerRegistrationStub> = Promise.resolve({
+    pushManager
+})): void => {
+    const notificationStub: NotificationStub = {
         permission: 'granted'
-    });
+    };
+    const serviceWorkerStub: ServiceWorkerStub = {
+        ready
+    };
+
+    vi.stubGlobal('Notification', notificationStub);
 
     Object.defineProperty(globalThis.navigator, 'serviceWorker', {
         configurable: true,
-        value: {
-            ready: Promise.resolve({
-                pushManager
-            })
-        }
+        value: serviceWorkerStub
     });
 };
 

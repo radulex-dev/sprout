@@ -1,14 +1,13 @@
 import classNames from 'classnames';
 import React from 'react';
-import { BadgeCheck, Info, SlidersHorizontal, User } from 'lucide-react';
+import { BadgeCheck, SlidersHorizontal, User } from 'lucide-react';
 
 // Constants
-import { NOTIFICATIONS_DESCRIPTION, NOTIFICATIONS_LABEL, PREFERENCES_LABEL, VERIFIED_LABEL, VERIFY_HINT, VERIFY_LABEL } from '../constants';
+import { PREFERENCES_LABEL, VERIFIED_LABEL, VERIFY_HINT, VERIFY_LABEL } from '../constants';
 import { ButtonVariant } from '@/design-system/Button/constants';
 
 // Components
 import Button from '@/design-system/Button';
-import Popover from '@/design-system/Popover';
 
 // Styles
 import styles from './styles.module.css';
@@ -19,13 +18,11 @@ import type { SettingsUser } from '../types';
 export interface Props extends React.ComponentProps<'div'> {
     user: SettingsUser;
     verifyCooldown: number;
-    notificationsControl?: React.ReactNode;
-    notificationsFooter?: React.ReactNode;
     onVerify: () => void;
     onSignOut: () => void;
 }
 
-const SettingsCard: React.FunctionComponent<Props> = ({ user, verifyCooldown, notificationsControl, notificationsFooter, onVerify, onSignOut, className, ...props }) => {
+const SettingsCard: React.FunctionComponent<Props> = ({ user, verifyCooldown, onVerify, onSignOut, children, className, ...props }) => {
     const classes = classNames(styles.root, className);
 
     const renderVerification = () => {
@@ -73,24 +70,7 @@ const SettingsCard: React.FunctionComponent<Props> = ({ user, verifyCooldown, no
                     <SlidersHorizontal size="1.125rem" aria-hidden />
                     {PREFERENCES_LABEL}
                 </h3>
-                <div className={styles.row}>
-                    <span className={styles.rowLabel}>
-                        {NOTIFICATIONS_LABEL}
-                    </span>
-                    <div className={styles.controls}>
-                        {notificationsControl}
-                        <Popover trigger={<Info size="1rem" aria-hidden />} aria-label={`About ${NOTIFICATIONS_LABEL}`} openOnHover className={styles.info}>
-                            <p className={styles.description}>
-                                {NOTIFICATIONS_DESCRIPTION}
-                            </p>
-                        </Popover>
-                    </div>
-                </div>
-                {notificationsFooter ? (
-                    <div className={styles.footer}>
-                        {notificationsFooter}
-                    </div>
-                ) : undefined}
+                {children}
             </div>
             <div className={styles.actions}>
                 <Button variant={ButtonVariant.Secondary} block onClick={onSignOut}>

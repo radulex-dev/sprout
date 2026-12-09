@@ -5,11 +5,12 @@ import { groupBy } from 'lodash-es';
 import { HttpStatus } from '@/lib/http/constants';
 
 // Helpers
-import { buildCareNotification, dueTasks, isNotificationHour, isNotifiedToday } from '@/helpers/care';
+import { buildCareNotification, dueTasks, filterCareTasksByPreferences, hasNotifiedToday, isNotificationHour } from '@/helpers/care';
 
 // Services
 import { listPlants, recordNotified } from '@/services/server/plants';
 import { sendPushToSubscriptions } from '@/services/server/push';
+import { getNotificationPreferences } from '@/services/server/push/preferences';
 
 // Database
 import { getAllActivePushSubscriptions } from '@/lib/db/queries';
@@ -43,9 +44,13 @@ export const GET = async (request: Request) => {
 
     for (const [userId, userSubscriptions] of Object.entries(subscriptionsByUser)) {
         const plants = await listPlants(userId);
-        const pendingTasks = dueTasks(plants, now).filter((task) => {
-            return !isNotifiedToday(task.plant, task.kind, now);
-        });
+
+        if (hasNotifiedToday(plants, now)) {
+            continue;
+        }
+
+        const preferences = await getNotificationPreferences(userId);
+        const pendingTasks = filterCareTasksByPreferences(dueTasks(plants, now), preferences);
 
         if (pendingTasks.length === 0) {
             continue;

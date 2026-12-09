@@ -6,15 +6,18 @@ import { NOW } from '@test/vitest/data/plant.mock';
 
 // Services
 import { sendPushToSubscriptions, sendPushToUser, setSubscriptionActive, subscribe } from './index';
-import { PushPreferenceSchema } from './schema';
+import { getNotificationPreferences, saveNotificationPreferences } from './preferences';
+import { NotificationPreferencesSchema, PushPreferenceSchema } from './schema';
 
 // Database
 import { getActivePushSubscriptionsForUser } from '@/lib/db/queries';
+import { notificationPreferences } from '@/lib/db/schema';
 
 // Types
 import type { PushSubscriptionRow } from '@/lib/db/types';
+import { CareKind } from '@/types';
 
-const { mockDelete, mockInsert, mockUpdate } = vi.hoisted(() => {
+const { mockDelete, mockInsert, mockSelect, mockUpdate } = vi.hoisted(() => {
     return {
         mockDelete: vi.fn(() => {
             return {
@@ -26,6 +29,15 @@ const { mockDelete, mockInsert, mockUpdate } = vi.hoisted(() => {
                 values: vi.fn(() => {
                     return {
                         onConflictDoUpdate: vi.fn()
+                    };
+                })
+            };
+        }),
+        mockSelect: vi.fn(() => {
+            return {
+                from: vi.fn(() => {
+                    return {
+                        where: vi.fn()
                     };
                 })
             };
@@ -66,6 +78,7 @@ vi.mock('@/lib/db', () => {
         database: {
             delete: mockDelete,
             insert: mockInsert,
+            select: mockSelect,
             update: mockUpdate
         }
     };
@@ -582,5 +595,147 @@ describe('push service', () => {
             endpoint,
             active
         }).success).toBe(false);
+    });
+
+    it('NotificationPreferencesSchema accepts a complete record', () => {
+        expect(NotificationPreferencesSchema.parse({
+            water: true,
+            fertilize: false,
+            repot: true
+        })).toEqual({
+            water: true,
+            fertilize: false,
+            repot: true
+        });
+    });
+
+    it('NotificationPreferencesSchema rejects a record missing a key', () => {
+        expect(NotificationPreferencesSchema.safeParse({
+            water: true,
+            fertilize: true
+        }).success).toBe(false);
+    });
+
+    it('NotificationPreferencesSchema rejects a record carrying an extra key', () => {
+        expect(NotificationPreferencesSchema.safeParse({
+            water: true,
+            fertilize: true,
+            repot: true,
+            care: true
+        }).success).toBe(false);
+    });
+});
+
+describe('notification preferences service', () => {
+    it('getNotificationPreferences returns the all-on default when the user has no row', async () => {
+        mockSelect.mockImplementationOnce(() => {
+            return {
+                from: vi.fn(() => {
+                    return {
+                        where: vi.fn().mockResolvedValue([])
+                    };
+                })
+            };
+        });
+
+        await expect(getNotificationPreferences('user-1')).resolves.toEqual({
+            [CareKind.Water]: true,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
+        });
+    });
+
+    it('getNotificationPreferences maps a stored row to the record', async () => {
+        mockSelect.mockImplementationOnce(() => {
+            return {
+                from: vi.fn(() => {
+                    return {
+                        where: vi.fn().mockResolvedValue([{
+                            userId: 'user-1',
+                            water: false,
+                            fertilize: true,
+                            repot: false
+                        }])
+                    };
+                })
+            };
+        });
+
+        await expect(getNotificationPreferences('user-1')).resolves.toEqual({
+            [CareKind.Water]: false,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: false
+        });
+    });
+
+    it('saveNotificationPreferences upserts the three columns on the user id', async () => {
+        const onConflictDoUpdate = vi.fn();
+        const values = vi.fn(() => {
+            return {
+                onConflictDoUpdate
+            };
+        });
+        mockInsert.mockImplementationOnce(() => {
+            return {
+                values
+            };
+        });
+
+        await saveNotificationPreferences('user-1', {
+            [CareKind.Water]: false,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: false
+        });
+
+        expect(values).toHaveBeenCalledWith({
+            userId: 'user-1',
+            water: false,
+            fertilize: true,
+            repot: false
+        });
+        expect(onConflictDoUpdate).toHaveBeenCalledWith({
+            target: notificationPreferences.userId,
+            set: {
+                water: false,
+                fertilize: true,
+                repot: false
+            }
+        });
+    });
+
+    it('saveNotificationPreferences updates an existing row through the same conflict target', async () => {
+        const onConflictDoUpdate = vi.fn();
+        const values = vi.fn(() => {
+            return {
+                onConflictDoUpdate
+            };
+        });
+
+        mockInsert.mockImplementation(() => {
+            return {
+                values
+            };
+        });
+
+        await saveNotificationPreferences('user-1', {
+            [CareKind.Water]: false,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
+        });
+        await saveNotificationPreferences('user-1', {
+            [CareKind.Water]: true,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
+        });
+
+        expect(onConflictDoUpdate).toHaveBeenCalledTimes(2);
+        expect(onConflictDoUpdate).toHaveBeenLastCalledWith({
+            target: notificationPreferences.userId,
+            set: {
+                water: true,
+                fertilize: true,
+                repot: true
+            }
+        });
     });
 });

@@ -43,42 +43,6 @@
     @apply m-0 mb-1.5 flex items-center gap-1.5 text-base;
 }
 
-.row {
-    @apply flex items-center justify-between gap-3;
-}
-
-.rowLabel {
-    @apply min-w-0 text-[0.9375rem] font-[650] text-ink;
-}
-
-.controls {
-    @apply flex shrink-0 items-center gap-2;
-}
-
-.info {
-    @apply
-        flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-soft
-        transition-colors duration-150
-    ;
-
-    &:hover {
-        @apply text-ink;
-    }
-
-    &:focus-visible {
-        outline: 0.125rem solid var(--color-green-500);
-        outline-offset: 0.125rem;
-    }
-}
-
-.description {
-    @apply m-0 max-w-[18rem];
-}
-
-.footer {
-    @apply mt-3;
-}
-
 .actions {
     @apply mt-3 border-x-0 border-t border-b-0 border-solid border-ink-soft/20 pt-3;
 }

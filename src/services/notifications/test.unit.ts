@@ -1,18 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // Constants
-import { CARE_CHECK_INTERVAL_MS, REMINDERS_OPTED_OUT_KEY } from './constants';
-import { CARE_NOTIFICATION_TAG } from '@/helpers/care/constants';
+import { CARE_CHECK_INTERVAL_MS, REMINDERS_OPTED_OUT_KEY, SERVICE_WORKER_TIMEOUT_MS } from './constants';
+import { CARE_NOTIFICATION_TAG, DAY_MS } from '@/helpers/care/constants';
 
 // Helpers
+import { hasNoEnabledCareKinds } from './helpers';
 import { decodeVapidPublicKey } from '@/helpers/push';
+import { mockResponse } from '@test/vitest/helpers/mockApi';
 import { stubServiceWorker, unstubServiceWorker } from '@test/vitest/helpers/mockServiceWorker';
 
 // Mocks
 import { makePlant } from '@test/vitest/data/plant.mock';
 
 // Services
-import { checkAndNotify, ensurePushSubscription, hasPushSubscription, isRemindersOptedOut, requestNotificationPermission, setRemindersEnabled, setRemindersOptedOut, startCareWatcher } from './index';
+import { checkAndNotify, ensurePushSubscription, fetchNotificationPreferences, hasPushSubscription, isRemindersOptedOut, requestNotificationPermission, saveNotificationPreferences, setRemindersEnabled, setRemindersOptedOut, startCareWatcher } from './index';
 
 // Database
 import { recordNotified } from '@/lib/db/actions';
@@ -399,16 +401,26 @@ describe('notifications service', () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('setRemindersEnabled enables reminders without a service worker', async () => {
+    it('setRemindersEnabled leaves the opt-out flag untouched when the service worker never becomes ready', async () => {
+        vi.useFakeTimers();
+
         const fetchMock = vi.fn();
 
         vi.stubGlobal('fetch', fetchMock);
+        stubServiceWorker(undefined as unknown as PushManager, new Promise<{ pushManager: PushManager; }>(() => {
+            return;
+        }));
         setRemindersOptedOut(true);
 
-        await setRemindersEnabled(true);
+        const enabling = setRemindersEnabled(true);
 
-        expect(localStorage.getItem(REMINDERS_OPTED_OUT_KEY)).toBeNull();
+        await vi.advanceTimersByTimeAsync(SERVICE_WORKER_TIMEOUT_MS);
+        await enabling;
+
+        expect(isRemindersOptedOut()).toBe(true);
+        expect(localStorage.getItem(REMINDERS_OPTED_OUT_KEY)).toBe('1');
         expect(fetchMock).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it('setRemindersEnabled skips the subscription POST until permission is granted', async () => {
@@ -485,6 +497,54 @@ describe('notifications service', () => {
         } as unknown as PushManager);
 
         await expect(hasPushSubscription()).resolves.toBe(false);
+    });
+
+    it('hasPushSubscription clears the timeout when the service worker is already ready', async () => {
+        vi.useFakeTimers();
+
+        stubServiceWorker({
+            getSubscription: vi.fn().mockResolvedValue({
+                endpoint: 'https://push.example/existing'
+            })
+        } as unknown as PushManager);
+
+        await expect(hasPushSubscription()).resolves.toBe(true);
+
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('hasPushSubscription resolves false when the service worker never becomes ready', async () => {
+        vi.useFakeTimers();
+
+        stubServiceWorker(undefined as unknown as PushManager, new Promise<{ pushManager: PushManager; }>(() => {
+            return;
+        }));
+
+        const hasSubscription = hasPushSubscription();
+
+        await vi.advanceTimersByTimeAsync(SERVICE_WORKER_TIMEOUT_MS);
+
+        await expect(hasSubscription).resolves.toBe(false);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('checkAndNotify returns 0 when the service worker never becomes ready', async () => {
+        vi.useFakeTimers();
+
+        const fetchMock = vi.fn().mockResolvedValue(mockResponse({}, 200));
+
+        vi.stubGlobal('fetch', fetchMock);
+        stubServiceWorker(undefined as unknown as PushManager, new Promise<{ pushManager: PushManager; }>(() => {
+            return;
+        }));
+
+        const notified = checkAndNotify();
+
+        await vi.advanceTimersByTimeAsync(SERVICE_WORKER_TIMEOUT_MS);
+
+        await expect(notified).resolves.toBe(0);
+        expect(vi.mocked(recordNotified)).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it('hasPushSubscription returns false when reading the subscription fails', async () => {
@@ -596,12 +656,61 @@ describe('notifications service', () => {
         expect(vi.mocked(recordNotified)).not.toHaveBeenCalled();
     });
 
+    it('checkAndNotify returns 0 when one kind was recorded today even though another enabled kind is due', async () => {
+        vi.useFakeTimers({
+            toFake: ['Date']
+        });
+
+        const now = Date.now();
+        const showNotification = vi.fn();
+
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                json: vi.fn().mockResolvedValue([makePlant({
+                    lastNotified: {
+                        [CareKind.Water]: now
+                    },
+                    lastCare: {
+                        [CareKind.Water]: now - 7 * DAY_MS,
+                        [CareKind.Fertilize]: now - 30 * DAY_MS,
+                        [CareKind.Repot]: now - 360 * DAY_MS
+                    }
+                })])
+            })
+            .mockResolvedValueOnce(mockResponse({
+                [CareKind.Water]: false,
+                [CareKind.Fertilize]: true,
+                [CareKind.Repot]: true
+            }, 200));
+
+        vi.stubGlobal('fetch', fetchMock);
+        stubServiceWorker(undefined as unknown as PushManager);
+
+        const registration = await navigator.serviceWorker.ready;
+
+        Object.assign(registration, {
+            showNotification
+        });
+
+        await expect(checkAndNotify()).resolves.toBe(0);
+
+        expect(showNotification).not.toHaveBeenCalled();
+        expect(vi.mocked(recordNotified)).not.toHaveBeenCalled();
+    });
+
     it('checkAndNotify sends one combined notification and records every due task', async () => {
         const showNotification = vi.fn().mockResolvedValue(undefined);
-        const fetchMock = vi.fn().mockResolvedValue({
-            ok: true,
-            json: vi.fn().mockResolvedValue([makePlant()])
-        });
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                json: vi.fn().mockResolvedValue([makePlant()])
+            })
+            .mockResolvedValueOnce(mockResponse({
+                [CareKind.Water]: true,
+                [CareKind.Fertilize]: true,
+                [CareKind.Repot]: true
+            }, 200));
 
         vi.stubGlobal('fetch', fetchMock);
         stubServiceWorker(undefined as unknown as PushManager);
@@ -617,6 +726,10 @@ describe('notifications service', () => {
         expect(fetchMock).toHaveBeenCalledWith('/api/plants', {
             cache: 'no-store'
         });
+        expect(fetchMock).toHaveBeenCalledWith('/api/push/preferences', expect.objectContaining({
+            method: 'GET',
+            cache: 'no-store'
+        }));
         expect(showNotification).toHaveBeenCalledTimes(1);
         expect(showNotification).toHaveBeenCalledWith('Monstera deliciosa needs care today', {
             body: 'Monstera deliciosa: water (set a pot size), fertilise, repot',
@@ -635,16 +748,22 @@ describe('notifications service', () => {
 
         const now = Date.now();
         const showNotification = vi.fn();
-        const fetchMock = vi.fn().mockResolvedValue({
-            ok: true,
-            json: vi.fn().mockResolvedValue([makePlant({
-                lastNotified: {
-                    [CareKind.Water]: now,
-                    [CareKind.Fertilize]: now,
-                    [CareKind.Repot]: now
-                }
-            })])
-        });
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                json: vi.fn().mockResolvedValue([makePlant({
+                    lastNotified: {
+                        [CareKind.Water]: now,
+                        [CareKind.Fertilize]: now,
+                        [CareKind.Repot]: now
+                    }
+                })])
+            })
+            .mockResolvedValueOnce(mockResponse({
+                [CareKind.Water]: true,
+                [CareKind.Fertilize]: true,
+                [CareKind.Repot]: true
+            }, 200));
 
         vi.stubGlobal('fetch', fetchMock);
         stubServiceWorker(undefined as unknown as PushManager);
@@ -661,31 +780,143 @@ describe('notifications service', () => {
         expect(vi.mocked(recordNotified)).not.toHaveBeenCalled();
     });
 
-    it('startCareWatcher checks on start, on focus and hourly, and stops after cleanup', async () => {
-        const fetchMock = vi.fn().mockResolvedValue({
-            ok: true,
-            json: vi.fn().mockResolvedValue([])
+    it('checkAndNotify drops the tasks of a disabled kind from the notification and the record', async () => {
+        const now = Date.now();
+        const showNotification = vi.fn().mockResolvedValue(undefined);
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                json: vi.fn().mockResolvedValue([makePlant({
+                    lastCare: {
+                        [CareKind.Water]: now - 7 * DAY_MS,
+                        [CareKind.Fertilize]: now - 30 * DAY_MS,
+                        [CareKind.Repot]: now - 360 * DAY_MS
+                    }
+                })])
+            })
+            .mockResolvedValueOnce(mockResponse({
+                [CareKind.Water]: false,
+                [CareKind.Fertilize]: true,
+                [CareKind.Repot]: false
+            }, 200));
+
+        vi.stubGlobal('fetch', fetchMock);
+        stubServiceWorker(undefined as unknown as PushManager);
+
+        const registration = await navigator.serviceWorker.ready;
+
+        Object.assign(registration, {
+            showNotification
         });
+
+        await expect(checkAndNotify()).resolves.toBe(1);
+
+        expect(showNotification).toHaveBeenCalledWith('Time to fertilise Monstera deliciosa', {
+            body: 'Monstera deliciosa is due for fertilising today.',
+            tag: CARE_NOTIFICATION_TAG,
+            icon: '/icon-192.png',
+            badge: '/icon-192.png'
+        });
+        expect(vi.mocked(recordNotified)).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(recordNotified)).toHaveBeenCalledWith('plant-1', CareKind.Fertilize, expect.any(Number));
+    });
+
+    it('checkAndNotify sends nothing when all three kinds are off', async () => {
+        const showNotification = vi.fn();
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                json: vi.fn().mockResolvedValue([makePlant()])
+            })
+            .mockResolvedValueOnce(mockResponse({
+                [CareKind.Water]: false,
+                [CareKind.Fertilize]: false,
+                [CareKind.Repot]: false
+            }, 200));
+
+        vi.stubGlobal('fetch', fetchMock);
+        stubServiceWorker(undefined as unknown as PushManager);
+
+        const registration = await navigator.serviceWorker.ready;
+
+        Object.assign(registration, {
+            showNotification
+        });
+
+        await expect(checkAndNotify()).resolves.toBe(0);
+
+        expect(showNotification).not.toHaveBeenCalled();
+        expect(vi.mocked(recordNotified)).not.toHaveBeenCalled();
+    });
+
+    it('checkAndNotify falls back to all-on when the preferences request fails', async () => {
+        const showNotification = vi.fn().mockResolvedValue(undefined);
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                json: vi.fn().mockResolvedValue([makePlant()])
+            })
+            .mockRejectedValueOnce(new Error('offline'));
+
+        vi.stubGlobal('fetch', fetchMock);
+        stubServiceWorker(undefined as unknown as PushManager);
+
+        const registration = await navigator.serviceWorker.ready;
+
+        Object.assign(registration, {
+            showNotification
+        });
+
+        await expect(checkAndNotify()).resolves.toBe(3);
+
+        expect(showNotification).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(recordNotified)).toHaveBeenCalledTimes(3);
+    });
+
+    it('startCareWatcher checks on start, on focus and hourly, and stops after cleanup', async () => {
+        const showNotification = vi.fn().mockResolvedValue(undefined);
+        const plantsResponse = {
+            ok: true,
+            json: vi.fn().mockResolvedValue([makePlant()])
+        };
+        const preferencesResponse = mockResponse({
+            [CareKind.Water]: true,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
+        }, 200);
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(plantsResponse)
+            .mockResolvedValueOnce(preferencesResponse)
+            .mockResolvedValueOnce(plantsResponse)
+            .mockResolvedValueOnce(preferencesResponse)
+            .mockResolvedValueOnce(plantsResponse)
+            .mockResolvedValueOnce(preferencesResponse);
 
         vi.useFakeTimers();
         vi.stubGlobal('fetch', fetchMock);
         stubServiceWorker(undefined as unknown as PushManager);
 
+        const registration = await navigator.serviceWorker.ready;
+
+        Object.assign(registration, {
+            showNotification
+        });
+
         const stop = startCareWatcher();
 
         await vi.advanceTimersByTimeAsync(0);
 
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(showNotification).toHaveBeenCalledTimes(1);
 
         globalThis.dispatchEvent(new Event('focus'));
 
         await vi.advanceTimersByTimeAsync(0);
 
-        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(showNotification).toHaveBeenCalledTimes(2);
 
         await vi.advanceTimersByTimeAsync(CARE_CHECK_INTERVAL_MS);
 
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(showNotification).toHaveBeenCalledTimes(3);
 
         stop();
 
@@ -693,6 +924,207 @@ describe('notifications service', () => {
 
         await vi.advanceTimersByTimeAsync(CARE_CHECK_INTERVAL_MS);
 
-        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(showNotification).toHaveBeenCalledTimes(3);
+    });
+
+    it('does not notify a kind re-enabled later the same day, because the user was already notified today', async () => {
+        vi.useFakeTimers({
+            toFake: ['Date']
+        });
+
+        const now = Date.now();
+        const showNotification = vi.fn().mockResolvedValue(undefined);
+        let isWaterEnabled = false;
+
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce({
+                ok: true,
+                json: vi.fn().mockResolvedValue([makePlant({
+                    lastCare: {
+                        [CareKind.Water]: now - 7 * DAY_MS,
+                        [CareKind.Fertilize]: now - 30 * DAY_MS,
+                        [CareKind.Repot]: now - 360 * DAY_MS
+                    }
+                })])
+            })
+            .mockResolvedValueOnce(mockResponse({
+                [CareKind.Water]: isWaterEnabled,
+                [CareKind.Fertilize]: true,
+                [CareKind.Repot]: true
+            }, 200));
+
+        vi.stubGlobal('fetch', fetchMock);
+        stubServiceWorker(undefined as unknown as PushManager);
+
+        const registration = await navigator.serviceWorker.ready;
+
+        Object.assign(registration, {
+            showNotification
+        });
+
+        await expect(checkAndNotify()).resolves.toBe(2);
+
+        expect(vi.mocked(recordNotified).mock.calls.filter(([, kind]) => {
+            return kind === CareKind.Water;
+        })).toHaveLength(0);
+
+        isWaterEnabled = true;
+
+        fetchMock
+            .mockResolvedValueOnce({
+                ok: true,
+                json: vi.fn().mockResolvedValue([makePlant({
+                    lastNotified: {
+                        [CareKind.Fertilize]: now,
+                        [CareKind.Repot]: now
+                    },
+                    lastCare: {
+                        [CareKind.Water]: now - 7 * DAY_MS,
+                        [CareKind.Fertilize]: now - 30 * DAY_MS,
+                        [CareKind.Repot]: now - 360 * DAY_MS
+                    }
+                })])
+            })
+            .mockResolvedValueOnce(mockResponse({
+                [CareKind.Water]: isWaterEnabled,
+                [CareKind.Fertilize]: true,
+                [CareKind.Repot]: true
+            }, 200));
+
+        await expect(checkAndNotify()).resolves.toBe(0);
+
+        expect(showNotification).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(recordNotified).mock.calls.filter(([, kind]) => {
+            return kind === CareKind.Water;
+        })).toHaveLength(0);
+    });
+
+    it('fetchNotificationPreferences GETs the route and returns the record it parses', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(mockResponse({
+            water: false,
+            fertilize: true,
+            repot: false
+        }, 200));
+
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(fetchNotificationPreferences()).resolves.toEqual({
+            [CareKind.Water]: false,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: false
+        });
+        expect(fetchMock).toHaveBeenCalledWith('/api/push/preferences', expect.objectContaining({
+            method: 'GET',
+            cache: 'no-store'
+        }));
+    });
+
+    it.each([{
+        payload: {}
+    }, {
+        payload: undefined
+    }, {
+        payload: {
+            water: true,
+            fertilize: true
+        }
+    }, {
+        payload: {
+            water: 'yes',
+            fertilize: true,
+            repot: true
+        }
+    }])('fetchNotificationPreferences falls back to all-on for a malformed 200 body: $payload', async ({ payload }) => {
+        const fetchMock = vi.fn().mockResolvedValue(mockResponse(payload, 200));
+
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(fetchNotificationPreferences()).resolves.toEqual({
+            [CareKind.Water]: true,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
+        });
+    });
+
+    it('fetchNotificationPreferences falls back to all-on when the route answers non-2xx', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(mockResponse({
+            water: false,
+            fertilize: false,
+            repot: false
+        }, 500));
+
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(fetchNotificationPreferences()).resolves.toEqual({
+            [CareKind.Water]: true,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
+        });
+    });
+
+    it('saveNotificationPreferences PATCHes the unprefixed route with the record and reports success', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(mockResponse({
+            ok: true
+        }, 200));
+
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(saveNotificationPreferences({
+            [CareKind.Water]: false,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: false
+        })).resolves.toBe(true);
+
+        expect(fetchMock).toHaveBeenCalledWith('/api/push/preferences', expect.objectContaining({
+            method: 'PATCH',
+            body: JSON.stringify({
+                water: false,
+                fertilize: true,
+                repot: false
+            })
+        }));
+    });
+
+    it('saveNotificationPreferences reports failure without throwing when the route answers non-2xx', async () => {
+        const fetchMock = vi.fn().mockResolvedValue(mockResponse({
+            error: 'Invalid notification preferences.'
+        }, 400));
+
+        vi.stubGlobal('fetch', fetchMock);
+
+        await expect(saveNotificationPreferences({
+            [CareKind.Water]: true,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
+        })).resolves.toBe(false);
+    });
+
+    it('saveNotificationPreferences logs and reports failure when the request rejects', async () => {
+        vi.spyOn(console, 'error').mockImplementation(vi.fn());
+
+        vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+
+        await expect(saveNotificationPreferences({
+            [CareKind.Water]: true,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
+        })).resolves.toBe(false);
+        expect(console.error).toHaveBeenCalledWith('Failed to save the notification preferences', expect.any(Error));
+    });
+
+    it('hasNoEnabledCareKinds is false while at least one kind is on', () => {
+        expect(hasNoEnabledCareKinds({
+            water: false,
+            fertilize: true,
+            repot: false
+        })).toBe(false);
+    });
+
+    it('hasNoEnabledCareKinds is true only when all three kinds are off', () => {
+        expect(hasNoEnabledCareKinds({
+            water: false,
+            fertilize: false,
+            repot: false
+        })).toBe(true);
     });
 });

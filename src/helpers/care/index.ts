@@ -8,7 +8,7 @@ import { seasonForTimestamp } from './helpers';
 import { formatWaterAmount, hasContainerSize } from '@/helpers/pot';
 
 // Types
-import { CareKind, type CareSeason, type LastCareDates, type Plant } from '@/types';
+import { CareKind, type CareSeason, type LastCareDates, type NotificationPreferences, type Plant } from '@/types';
 import type { CareKindTasks, CareNotification, CareTask } from './types';
 
 const intervalForSeason = (plant: Plant, season: CareSeason): number => {
@@ -117,14 +117,24 @@ export const dueTasks = (plants: Plant[], now = Date.now()): CareTask[] => {
     });
 };
 
+export const filterCareTasksByPreferences = (tasks: CareTask[], preferences: NotificationPreferences): CareTask[] => {
+    return tasks.filter((task) => {
+        return preferences[task.kind];
+    });
+};
+
 const utcDayIndex = (timestamp: number): number => {
     return Math.floor(timestamp / DAY_MS);
 };
 
-export const isNotifiedToday = (plant: Plant, kind: CareKind, now: number): boolean => {
-    const last = plant.lastNotified[kind];
+export const hasNotifiedToday = (plants: Plant[], now = Date.now()): boolean => {
+    const today = utcDayIndex(now);
 
-    return last !== undefined && utcDayIndex(last) === utcDayIndex(now);
+    return plants.some((plant) => {
+        return Object.values(plant.lastNotified).some((timestamp) => {
+            return utcDayIndex(timestamp) === today;
+        });
+    });
 };
 
 export const isNotificationHour = (now = Date.now()): boolean => {

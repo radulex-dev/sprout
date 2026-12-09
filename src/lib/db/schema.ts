@@ -71,6 +71,20 @@ export const pushSubscriptions = pgTable(
     }
 );
 
+export const notificationPreferences = pgTable(
+    TableName.NotificationPreferences,
+    {
+        userId: text('user_id')
+            .primaryKey()
+            .references(() => { return user.id; }, {
+                onDelete: 'cascade'
+            }),
+        water: boolean('water').notNull().default(true),
+        fertilize: boolean('fertilize').notNull().default(true),
+        repot: boolean('repot').notNull().default(true)
+    }
+);
+
 export const aiCareInterval = pgTable(
     TableName.AiCareInterval,
     {

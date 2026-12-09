@@ -7,7 +7,7 @@
 }
 
 .label {
-    @apply text-ink;
+    @apply inline-flex items-center gap-1.5 text-ink;
 }
 
 .track {

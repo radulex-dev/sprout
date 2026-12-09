@@ -1,5 +1,7 @@
 import * as z from 'zod';
 
+export { NotificationPreferencesSchema } from '@/services/api/schema';
+
 export const PushSubscriptionInputSchema = z.object({
     endpoint: z.url(),
     keys: z.object({

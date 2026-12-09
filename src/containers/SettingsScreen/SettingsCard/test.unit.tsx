@@ -17,8 +17,14 @@ const props: React.ComponentProps<typeof SettingsCard> = {
 };
 
 describe('<SettingsCard />', () => {
-    it('renders the Account heading and the Preferences section', () => {
-        render(<SettingsCard {...props} />);
+    it('renders the Account heading, the Preferences section and its children', () => {
+        render(
+            <SettingsCard {...props}>
+                <span>
+                    slot content
+                </span>
+            </SettingsCard>
+        );
 
         expect(screen.getByRole('heading', {
             name: 'Account'
@@ -26,7 +32,7 @@ describe('<SettingsCard />', () => {
         expect(screen.getByRole('heading', {
             name: 'Preferences'
         })).toBeInTheDocument();
-        expect(screen.getByText('Notifications')).toBeInTheDocument();
+        expect(screen.getByText('slot content')).toBeInTheDocument();
     });
 
     it('renders an enabled verify button while the email is unverified', () => {

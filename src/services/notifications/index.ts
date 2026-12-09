@@ -2,15 +2,19 @@
 import { CARE_CHECK_INTERVAL_MS, REMINDERS_OPTED_OUT_KEY } from './constants';
 
 // Helpers
-import { subscribeToPush } from './helpers';
-import { buildCareNotification, dueTasks, isNotifiedToday } from '@/helpers/care';
+import { getServiceWorkerRegistration, subscribeToPush } from './helpers';
+import { buildCareNotification, dueTasks, filterCareTasksByPreferences, hasNotifiedToday } from '@/helpers/care';
+import { DEFAULT_NOTIFICATION_PREFERENCES } from '@/helpers/care/constants';
 import { decodeVapidPublicKey } from '@/helpers/push';
+
+// Services
+import { apiFetch } from '@/services/api';
 
 // Database
 import { recordNotified } from '@/lib/db/actions';
 
 // Types
-import type { Plant } from '@/types';
+import type { NotificationPreferences, Plant } from '@/types';
 
 const hasMatchingApplicationServerKey = (subscription: PushSubscription, currentKey: Uint8Array): boolean => {
     const existingKey = subscription.options.applicationServerKey;
@@ -46,13 +50,48 @@ const fetchPlants = async (): Promise<Plant[]> => {
     }
 };
 
+export const fetchNotificationPreferences = async (): Promise<NotificationPreferences> => {
+    try {
+        const result = await apiFetch('/api/push/preferences', {
+            cache: 'no-store'
+        });
+
+        if (result.error) {
+            return DEFAULT_NOTIFICATION_PREFERENCES;
+        }
+
+        return result.data;
+    } catch {
+        return DEFAULT_NOTIFICATION_PREFERENCES;
+    }
+};
+
+export const saveNotificationPreferences = async (preferences: NotificationPreferences): Promise<boolean> => {
+    try {
+        const result = await apiFetch('@patch/api/push/preferences', {
+            body: preferences
+        });
+
+        return !result.error;
+    } catch (error) {
+        console.error('Failed to save the notification preferences', error);
+
+        return false;
+    }
+};
+
 const persistActivePreference = async (isEnabled: boolean): Promise<void> => {
     if (!isNotificationsSupported()) {
         return;
     }
 
     try {
-        const registration = await navigator.serviceWorker.ready;
+        const registration = await getServiceWorkerRegistration();
+
+        if (!registration) {
+            return;
+        }
+
         const subscription = await registration.pushManager.getSubscription();
 
         if (!subscription) {
@@ -102,7 +141,12 @@ export const hasPushSubscription = async (): Promise<boolean> => {
     }
 
     try {
-        const registration = await navigator.serviceWorker.ready;
+        const registration = await getServiceWorkerRegistration();
+
+        if (!registration) {
+            return false;
+        }
+
         const subscription = await registration.pushManager.getSubscription();
 
         return subscription !== null;
@@ -119,7 +163,12 @@ export const ensurePushSubscription = async (): Promise<void> => {
     }
 
     try {
-        const registration = await navigator.serviceWorker.ready;
+        const registration = await getServiceWorkerRegistration();
+
+        if (!registration) {
+            return;
+        }
+
         const pushManager = registration.pushManager as PushManager | undefined;
 
         if (!pushManager) {
@@ -182,12 +231,19 @@ export const checkAndNotify = async (): Promise<number> => {
         return 0;
     }
 
-    const [reg, plants] = await Promise.all([navigator.serviceWorker.ready, fetchPlants()]);
+    const [registration, plants, preferences] = await Promise.all([getServiceWorkerRegistration(), fetchPlants(), fetchNotificationPreferences()]);
+
+    if (!registration) {
+        return 0;
+    }
+
     const now = Date.now();
 
-    const pendingTasks = dueTasks(plants, now).filter((task) => {
-        return !isNotifiedToday(task.plant, task.kind, now);
-    });
+    if (hasNotifiedToday(plants, now)) {
+        return 0;
+    }
+
+    const pendingTasks = filterCareTasksByPreferences(dueTasks(plants, now), preferences);
 
     if (pendingTasks.length === 0) {
         return 0;
@@ -195,7 +251,7 @@ export const checkAndNotify = async (): Promise<number> => {
 
     const notification = buildCareNotification(pendingTasks);
 
-    await reg.showNotification(notification.title, {
+    await registration.showNotification(notification.title, {
         body: notification.body,
         tag: notification.tag,
         icon: '/icon-192.png',
@@ -230,6 +286,12 @@ export const startCareWatcher = (): (() => void) => {
 
 export const setRemindersEnabled = async (isEnabled: boolean): Promise<void> => {
     if (isEnabled) {
+        const registration = await getServiceWorkerRegistration();
+
+        if (!registration) {
+            return;
+        }
+
         setRemindersOptedOut(false);
 
         if (isNotificationsSupported() && Notification.permission === 'granted') {

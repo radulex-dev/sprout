@@ -1,0 +1,61 @@
+@reference '../../../app/globals.css';
+
+.root {
+    @apply flex flex-col;
+}
+
+.row {
+    @apply flex items-center justify-between gap-3;
+}
+
+.rowLabel {
+    @apply inline-flex min-w-0 items-center gap-0.5 text-[0.9375rem] font-[650] text-ink;
+}
+
+.controls {
+    @apply flex shrink-0 items-center gap-2;
+}
+
+.info {
+    @apply
+        flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-soft
+        transition-colors duration-150
+    ;
+
+    &:hover {
+        @apply text-ink;
+    }
+
+    &:focus-visible {
+        outline: 0.125rem solid var(--color-green-500);
+        outline-offset: 0.125rem;
+    }
+}
+
+.description {
+    @apply m-0 max-w-[18rem];
+}
+
+.footer {
+    @apply mt-3;
+}
+
+.kinds {
+    @apply mt-2.5 flex flex-col border-x-0 border-t border-b-0 border-solid border-line-soft pt-2.5;
+}
+
+.kindsCaption {
+    @apply mb-0.5 pl-3 text-xs font-bold tracking-[0.0437rem] text-ink-soft uppercase;
+}
+
+.kindRows {
+    @apply flex flex-col;
+}
+
+.kindRows > * + * {
+    border-top: 0.0625rem solid var(--color-line-soft);
+}
+
+.kindSwitch {
+    @apply w-full justify-between py-2 pl-3;
+}

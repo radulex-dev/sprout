@@ -17,6 +17,10 @@ export const mockResponse = (body: unknown, status: number): Response => {
     return {
         ok: isOk,
         status,
+        statusText: isOk ? 'OK' : 'Error',
+        headers: new Headers({
+            'content-type': 'application/json'
+        }),
         text: () => {
             return Promise.resolve(JSON.stringify(body));
         }

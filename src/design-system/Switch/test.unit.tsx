@@ -1,4 +1,5 @@
 import type React from 'react';
+import { Droplets } from 'lucide-react';
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 
@@ -13,6 +14,14 @@ const props: React.ComponentProps<typeof Switch> = {
 describe('<Switch />', () => {
     it('names the switch from its label when one is given', () => {
         render(<Switch {...props} label="Care reminders" />);
+
+        expect(screen.getByRole('switch', {
+            name: 'Care reminders'
+        })).toBeInTheDocument();
+    });
+
+    it('keeps the accessible name on the label when an icon is given', () => {
+        render(<Switch {...props} label="Care reminders" icon={Droplets} />);
 
         expect(screen.getByRole('switch', {
             name: 'Care reminders'

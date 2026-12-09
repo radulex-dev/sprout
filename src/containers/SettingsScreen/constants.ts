@@ -29,3 +29,7 @@ export const REMINDERS_INSTALL_HINT = 'Reminders need Sprout on your Home Screen
 export const REMINDERS_INSTALL_HINT_ID = 'reminders-install-hint';
 
 export const REMINDERS_ON_LABEL = 'Reminders are on';
+
+export const CARE_KINDS_CAPTION = 'Remind me about';
+
+export const CARE_KINDS_CAPTION_ID = 'reminder-kinds-caption';

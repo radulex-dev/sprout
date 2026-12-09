@@ -6,7 +6,7 @@ import { DAY_MS, DAYS_PER_MONTH } from './constants';
 
 // Helpers
 import { seasonForTimestamp } from './helpers';
-import { allTasks, buildCareNotification, dueTasks, formatDue, isNotificationHour, isNotifiedToday, nextDue, resolveLastCare, startOfToday, tasksForKind, toDateValue, waterSeasonFor } from './index';
+import { allTasks, buildCareNotification, dueTasks, filterCareTasksByPreferences, formatDue, hasNotifiedToday, isNotificationHour, nextDue, resolveLastCare, startOfToday, tasksForKind, toDateValue, waterSeasonFor } from './index';
 
 // Mocks
 import { makePlant, NOW } from '@test/vitest/data/plant.mock';
@@ -18,10 +18,6 @@ const startOfLocalDay = (timestamp: number): number => {
     const date = new Date(timestamp);
 
     return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
-};
-
-const utcDate = (timestamp: number): string => {
-    return new Date(timestamp).toISOString().slice(0, 10);
 };
 
 describe('nextDue', () => {
@@ -336,68 +332,112 @@ describe('dueTasks', () => {
     });
 });
 
-describe('isNotifiedToday', () => {
-    it('is false when the kind has never been notified', () => {
-        const plant = makePlant();
-
-        expect(isNotifiedToday(plant, CareKind.Water, NOW)).toBe(false);
-    });
-
-    it('is true when notified earlier on the same UTC date', () => {
-        const last = NOW - 2 * 60 * 60 * 1000;
-        const plant = makePlant({
-            lastNotified: {
-                [CareKind.Water]: last
+describe('filterCareTasksByPreferences', () => {
+    it('drops the tasks of a disabled kind and keeps the enabled ones', () => {
+        const tasks = dueTasks([makePlant({
+            lastCare: {
+                [CareKind.Water]: NOW - 40 * DAY_MS,
+                [CareKind.Fertilize]: NOW - 40 * DAY_MS,
+                [CareKind.Repot]: NOW - 400 * DAY_MS
             }
+        })], NOW);
+
+        const filtered = filterCareTasksByPreferences(tasks, {
+            [CareKind.Water]: false,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
         });
 
-        expect(utcDate(last)).toBe(utcDate(NOW));
-        expect(isNotifiedToday(plant, CareKind.Water, NOW)).toBe(true);
+        expect(filtered.map((task) => {
+            return task.kind;
+        })).toEqual([CareKind.Repot, CareKind.Fertilize]);
     });
 
-    it('is false when the previous notification falls on an earlier UTC date, even 23h ago', () => {
-        const last = NOW - 23 * 60 * 60 * 1000;
-        const plant = makePlant({
-            lastNotified: {
-                [CareKind.Water]: last
+    it('keeps every task when all three kinds are on', () => {
+        const tasks = dueTasks([makePlant({
+            lastCare: {
+                [CareKind.Water]: NOW - 40 * DAY_MS,
+                [CareKind.Fertilize]: NOW - 40 * DAY_MS,
+                [CareKind.Repot]: NOW - 400 * DAY_MS
             }
+        })], NOW);
+
+        const filtered = filterCareTasksByPreferences(tasks, {
+            [CareKind.Water]: true,
+            [CareKind.Fertilize]: true,
+            [CareKind.Repot]: true
         });
 
-        expect(utcDate(last)).not.toBe(utcDate(NOW));
-        expect(isNotifiedToday(plant, CareKind.Water, NOW)).toBe(false);
+        expect(filtered.map((task) => {
+            return task.kind;
+        })).toEqual([CareKind.Repot, CareKind.Water, CareKind.Fertilize]);
     });
 
-    it('is false one millisecond before the current UTC day starts', () => {
-        const dayStart = Math.floor(NOW / DAY_MS) * DAY_MS;
-        const plant = makePlant({
-            lastNotified: {
-                [CareKind.Water]: dayStart - 1
+    it('drops every task when all three kinds are off', () => {
+        const tasks = dueTasks([makePlant({
+            lastCare: {
+                [CareKind.Water]: NOW - 40 * DAY_MS,
+                [CareKind.Fertilize]: NOW - 40 * DAY_MS,
+                [CareKind.Repot]: NOW - 400 * DAY_MS
             }
+        })], NOW);
+
+        const filtered = filterCareTasksByPreferences(tasks, {
+            [CareKind.Water]: false,
+            [CareKind.Fertilize]: false,
+            [CareKind.Repot]: false
         });
 
-        expect(isNotifiedToday(plant, CareKind.Water, NOW)).toBe(false);
+        expect(filtered).toEqual([]);
     });
+});
 
-    it('is true exactly at the start of the current UTC day', () => {
-        const dayStart = Math.floor(NOW / DAY_MS) * DAY_MS;
-        const plant = makePlant({
-            lastNotified: {
-                [CareKind.Water]: dayStart
-            }
-        });
-
-        expect(isNotifiedToday(plant, CareKind.Water, NOW)).toBe(true);
-    });
-
-    it('tracks each kind independently', () => {
+describe('hasNotifiedToday', () => {
+    it('is true when one kind of one plant is stamped today', () => {
         const plant = makePlant({
             lastNotified: {
                 [CareKind.Water]: NOW
             }
         });
 
-        expect(isNotifiedToday(plant, CareKind.Fertilize, NOW)).toBe(false);
-        expect(isNotifiedToday(plant, CareKind.Water, NOW)).toBe(true);
+        expect(hasNotifiedToday([plant], NOW)).toBe(true);
+    });
+
+    it('is true when several plants carry a stamp today', () => {
+        const first = makePlant({
+            id: 'plant-first',
+            lastNotified: {
+                [CareKind.Fertilize]: NOW
+            }
+        });
+        const second = makePlant({
+            id: 'plant-second',
+            lastNotified: {
+                [CareKind.Repot]: NOW
+            }
+        });
+
+        expect(hasNotifiedToday([first, second], NOW)).toBe(true);
+    });
+
+    it('is false when the only stamp is yesterday', () => {
+        const plant = makePlant({
+            lastNotified: {
+                [CareKind.Water]: NOW - DAY_MS
+            }
+        });
+
+        expect(hasNotifiedToday([plant], NOW)).toBe(false);
+    });
+
+    it('is false when no kind is stamped', () => {
+        const plant = makePlant();
+
+        expect(hasNotifiedToday([plant], NOW)).toBe(false);
+    });
+
+    it('is false for an empty plant list', () => {
+        expect(hasNotifiedToday([], NOW)).toBe(false);
     });
 });
 

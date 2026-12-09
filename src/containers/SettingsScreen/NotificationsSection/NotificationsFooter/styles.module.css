@@ -1,0 +1,29 @@
+@reference '../../../../app/globals.css';
+
+.root {
+    @apply flex items-center;
+}
+
+.gate {
+    @apply gap-1.5 text-note text-amber-ink;
+}
+
+.gate svg {
+    @apply shrink-0;
+}
+
+.notice {
+    @apply ui-notice gap-1.5 ui-notice-warn;
+}
+
+.active {
+    @apply ui-notice justify-between gap-3;
+}
+
+.activeLabel {
+    @apply flex min-w-0 items-center gap-1.5;
+}
+
+.activeLabel svg {
+    @apply shrink-0;
+}
